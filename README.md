@@ -45,7 +45,8 @@ Seed liquidity: 90 WTHRU base units + 90 HUSKY, LP tokens to husky
 
 ## How to swap
 
-**Via the web app:** open the live app, connect the Thru browser wallet
+**Via the web app:** open the live app and tap Connect wallet — a popup
+opens right there with the Thru browser wallet inside it
 (passkey/Face ID in Thru's hosted wallet iframe; that creates its own passkey
 account, separate from any CLI wallet), enter an amount (tap the ↓ button to flip direction), fill in your two
 token account addresses under "Token accounts & CLI", then Swap. The page never sees keys or passkeys.
