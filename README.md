@@ -1,8 +1,9 @@
 # husky-swap 🐺
 
 A HUSKY / WTHRU constant-product liquidity pool on **Thru Betanet**, created
-with Thru's built-in AMM program, plus a static web app showing live reserves
-and swap quotes. Seeded and first-swapped by the `husky` wallet on 2026-12-20.
+with Thru's built-in AMM program, plus a static web app with a Uniswap-style swap card (You pay / You
+receive panels, flip button, token pills, live reserves and quotes) in
+Husky Swap's own branding. Seeded and first-swapped by the `husky` wallet on 2026-12-20.
 
 **Live app:** https://husky-thru-swap.netlify.app
 
@@ -46,8 +47,8 @@ Seed liquidity: 90 WTHRU base units + 90 HUSKY, LP tokens to husky
 
 **Via the web app:** open the live app, connect the Thru browser wallet
 (passkey/Face ID in Thru's hosted wallet iframe; that creates its own passkey
-account, separate from any CLI wallet), enter direction/amount and your two
-token account addresses, then Swap. The page never sees keys or passkeys.
+account, separate from any CLI wallet), enter an amount (tap the ↓ button to flip direction), fill in your two
+token account addresses under "Token accounts & CLI", then Swap. The page never sees keys or passkeys.
 Browser-wallet swapping is wired up but not yet tested end-to-end with a real
 wallet — the CLI path below is the proven one.
 
