@@ -1,0 +1,1 @@
+{"description":"HUSKY/WTHRU AMM pool + swap web app on Thru Betanet","license":"MIT","name":"husky-swap","private":true,"scripts":{"serve":"python3 -m http.server 8000 --directory web","verify":"node tools/verify-live.mjs"},"type":"module","version":"0.1.0"}
