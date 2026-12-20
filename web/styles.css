@@ -156,15 +156,54 @@ button.ghost {
   border: 1px solid var(--border); border-radius: 999px;
   padding: 7px 14px; cursor: pointer; font-weight: 600;
 }
+/* Connect / approve popup modal */
+body.modal-open { overflow: hidden; }
+.modal-overlay {
+  position: fixed; inset: 0; z-index: 50;
+  display: flex; align-items: center; justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.68);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+}
+.modal-overlay[hidden] { display: none; }
+.modal-card {
+  width: 100%; max-width: 420px;
+  max-height: calc(100dvh - 32px);
+  display: flex; flex-direction: column;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  padding: 18px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65);
+  animation: modal-in 0.16s ease-out;
+}
+@keyframes modal-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+.modal-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.modal-head h2 { margin: 0; font-size: 1.08rem; font-weight: 700; }
+.modal-close {
+  flex: none; width: 36px; height: 36px; border-radius: 50%; cursor: pointer;
+  background: var(--panel); color: var(--text);
+  border: 1px solid var(--border); font-size: 0.95rem; line-height: 1;
+  display: grid; place-items: center;
+}
+.modal-close:hover { background: #26262f; }
+#modal-status { margin: 8px 0 12px; }
 #wallet-container {
-  height: 560px; max-height: 80vh; margin-top: 12px;
+  flex: 1 1 auto; min-height: 380px; height: 520px;
   border: 1px solid var(--border); border-radius: 18px;
   overflow: hidden; background: #fff;
 }
 #wallet-container iframe { width: 100%; height: 100%; border: 0; display: block; }
 /* SDK keeps iframe opacity:0 until its ready handshake; force visible in
-   our inline container so the wallet window shows while it loads. */
+   our modal container so the wallet window shows while it loads. */
 #wallet-container iframe { opacity: 1 !important; visibility: visible !important; pointer-events: auto !important; }
+.modal-note { margin: 12px 0 0; }
+.modal-disconnect { margin-top: 12px; align-self: center; }
 
 details.advanced { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 10px; }
 details.advanced summary { cursor: pointer; color: var(--muted); font-size: 0.92rem; padding: 4px 2px; }
@@ -203,4 +242,7 @@ footer { color: var(--muted); font-size: 0.88rem; text-align: center; margin-top
   .panel-row input { font-size: 1.7rem; }
   dl { grid-template-columns: 1fr; }
   dt { margin-top: 6px; }
+  .modal-overlay { padding: 10px; align-items: flex-end; }
+  .modal-card { max-height: calc(100dvh - 20px); padding: 14px; border-radius: 22px; }
+  #wallet-container { min-height: 340px; height: 58dvh; }
 }
