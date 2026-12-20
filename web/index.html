@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Husky Swap — HUSKY/WTHRU pool on Thru Betanet</title>
+<meta name="description" content="Constant-product AMM pool for HUSKY and wrapped THRU on Thru Betanet, using Thru's built-in AMM program. Live reserves, swap quotes, open source.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <h1>🐺 Husky Swap</h1>
+  <p class="sub">HUSKY / WTHRU liquidity pool on Thru Betanet, built on Thru's built-in AMM program.</p>
+  <p class="status"><span class="dot" id="dot"></span><span id="status">connecting to Betanet…</span></p>
+</header>
+
+<section class="card">
+  <h2>Pool</h2>
+  <dl>
+    <dt>Reserves</dt><dd id="reserves">loading…</dd>
+    <dt>Price</dt><dd id="price">—</dd>
+    <dt>Swap fee</dt><dd id="fee">—</dd>
+    <dt>Pool account</dt><dd class="mono"><a id="pool-link" target="_blank" rel="noopener">—</a></dd>
+    <dt>LP mint</dt><dd class="mono"><a id="lp-link" target="_blank" rel="noopener">—</a></dd>
+    <dt>Block height</dt><dd id="height">—</dd>
+  </dl>
+  <p class="hint">Native THRU cannot sit in an AMM pool directly, so this pool pairs HUSKY with
+  WTHRU (wrapped THRU, 1:1 with native THRU base units via <code>thru wthru deposit</code>).
+  Testnet only — these tokens have no real-world value.</p>
+</section>
+
+<section class="card">
+  <h2>Swap</h2>
+  <div class="wallet-row">
+    <button id="connect-wallet" disabled>Loading wallet…</button>
+    <span class="mono" id="connected-address"></span>
+    <button id="disconnect-wallet" class="ghost" hidden>Disconnect</button>
+  </div>
+  <p class="hint" id="connect-status">Loading the Thru wallet…</p>
+  <div id="wallet-container" hidden></div>
+
+  <label>Direction
+    <select id="direction">
+      <option value="wthru-husky">WTHRU → HUSKY</option>
+      <option value="husky-wthru">HUSKY → WTHRU</option>
+    </select>
+  </label>
+  <label>Amount in (<span id="amount-unit">WTHRU base units</span>)
+    <input type="text" id="amount-in" inputmode="decimal" value="3">
+  </label>
+  <p id="quote" class="hint">Quote will appear here.</p>
+
+  <label>Your input token account
+    <input type="text" id="input-account" placeholder="ta…" autocomplete="off">
+  </label>
+  <label>Your output token account
+    <input type="text" id="output-account" placeholder="ta…" autocomplete="off">
+  </label>
+  <p class="hint">Token accounts for the two mints under your wallet. Create them with
+  <code>thru token initialize-account</code> if needed; wrap THRU with
+  <code>thru wthru deposit</code>. The browser wallet creates its own passkey account,
+  separate from any CLI wallet.</p>
+  <button id="swap-wallet" disabled>Swap with wallet</button>
+  <p class="hint" id="swap-status"></p>
+
+  <details>
+    <summary>Prefer the CLI?</summary>
+    <label>Your wallet address (fee payer)
+      <input type="text" id="cli-wallet" placeholder="ta…" autocomplete="off">
+    </label>
+    <pre id="cli-command">Fill in amount + token accounts + wallet to generate the command.</pre>
+    <button id="copy-cli" class="ghost">Copy command</button>
+  </details>
+</section>
+
+<footer>
+  Open source: <a href="https://github.com/GoJackzi/husky-thru-swap" target="_blank" rel="noopener">github.com/GoJackzi/husky-thru-swap</a>
+  · Pool seeded by husky · Betanet test tokens only, not financial advice
+</footer>
+
+<script type="module">
+import { getHeight, getAccount, decodePool, decodeTokenAmount, quoteSwap,
+  buildSwapInstruction, bytesToHex } from "./thru.js";
+import { preloadWallet, connectWallet, disconnectWallet, signAndSubmit,
+  getConnectedAddress } from "./wallet.js";
+
+const AMM = "taAMMx8gG44RcOyRqNYZ55pDaAJoGS0R8kPYxBN96sO8kD";
+const TOKEN = "taTOKEN7TE2HRGzqz7EjLibc6ieCwuXys5Bhb2-Sq8ZZ_1";
+const POOL = "taMeJhNhLUujy7FGvCX4IsGc7uNpsJacWwrverrfJGAxtv";
+const WTHRU_MINT = "tafHKrDiuT82jF-aWYs5t1HLIoLiNeduKAfUEm2cNORmd2"; // mint one
+const HUSKY_MINT = "taosHbUx-c5ejv91a3vxly7aIGJ7S3rlNBE4HmTxDxUBLr"; // mint two
+const VAULT_ONE = "taSHLYPFesgwQyhKgHLBwToMPn61BHRKOtY5IHPAonwaVH"; // WTHRU
+const VAULT_TWO = "taz0LL4mCCv1cEx2g7UDvbZ_J4CkXVz7oBsM1ffX8LzRvU"; // HUSKY
+const LP_MINT = "tac7VNvA_-ELclDGcwY9SylRK5NvgCbbA7xXqHnWM5n_Iu";
+const SCAN = "https://scan.thru.org/address/";
+
+const $ = (id) => document.getElementById(id);
+let reserves = null; // { wthru: BigInt raw, husky: BigInt raw, feeBps }
+let connected = null;
+
+const fmtHusky = (raw) => (Number(raw) / 1e6).toLocaleString(undefined, { maximumFractionDigits: 6 });
+
+async function refresh() {
+  try {
+    const [height, poolAcct, v1, v2] = await Promise.all([
+      getHeight(), getAccount(POOL), getAccount(VAULT_ONE), getAccount(VAULT_TWO)]);
+    const pool = decodePool(poolAcct?.data);
+    const r1 = decodeTokenAmount(v1?.data)?.amount;
+    const r2 = decodeTokenAmount(v2?.data)?.amount;
+    if (!pool || r1 === undefined || r2 === undefined) throw new Error("pool data unreadable");
+    reserves = { wthru: r1, husky: r2, feeBps: pool.swapFeeBps };
+    $("dot").className = "dot ok";
+    $("status").textContent = "live on Betanet";
+    $("height").textContent = height.toLocaleString();
+    $("reserves").textContent =
+      `${r1.toLocaleString()} WTHRU (base units) · ${fmtHusky(r2)} HUSKY (${r2.toLocaleString()} raw)`;
+    $("price").textContent = r1 > 0n
+      ? `1 WTHRU base unit ≈ ${(Number(r2) / 1e6 / Number(r1)).toFixed(6)} HUSKY`
+      : "—";
+    $("fee").textContent = `${(pool.swapFeeBps / 100).toFixed(2)}% (${pool.swapFeeBps} bps, taken from input)`;
+    $("pool-link").textContent = POOL; $("pool-link").href = `${SCAN}${POOL}?network=betanet`;
+    $("lp-link").textContent = LP_MINT; $("lp-link").href = `${SCAN}${LP_MINT}?network=betanet`;
+    updateQuote();
+  } catch (err) {
+    $("dot").className = "dot bad";
+    $("status").textContent = `could not read Betanet: ${err.message}`;
+  }
+}
+
+function parseAmount() {
+  const dir = $("direction").value;
+  const raw = $("amount-in").value.trim();
+  if (!/^\d+(\.\d+)?$/.test(raw)) throw new Error("enter a positive amount");
+  if (dir === "wthru-husky") {
+    if (!/^\d+$/.test(raw)) throw new Error("WTHRU amount is in whole base units");
+    return BigInt(raw);
+  }
+  const [whole, frac = ""] = raw.split(".");
+  return BigInt(whole) * 1000000n + BigInt((frac + "000000").slice(0, 6));
+}
+
+function currentQuote() {
+  if (!reserves) throw new Error("reserves not loaded yet");
+  const dir = $("direction").value;
+  const amountIn = parseAmount();
+  const q = quoteSwap({
+    amountIn,
+    reserveIn: dir === "wthru-husky" ? reserves.wthru : reserves.husky,
+    reserveOut: dir === "wthru-husky" ? reserves.husky : reserves.wthru,
+    swapFeeBps: reserves.feeBps,
+  });
+  return { dir, ...q, minOut: (q.amountOut * 99n) / 100n };
+}
+
+function updateQuote() {
+  try {
+    const q = currentQuote();
+    $("quote").textContent = q.dir === "wthru-husky"
+      ? `You receive ≈ ${fmtHusky(q.amountOut)} HUSKY (fee ${q.feeAmount} WTHRU raw, min out ${fmtHusky(q.minOut)} HUSKY at 1% slippage)`
+      : `You receive ≈ ${q.amountOut.toLocaleString()} WTHRU base units (fee ${fmtHusky(q.feeAmount)} HUSKY, min out ${q.minOut.toLocaleString()} at 1% slippage)`;
+  } catch (err) {
+    $("quote").textContent = err.message;
+  }
+  updateCli();
+}
+
+function buildFor(feePayer) {
+  const q = currentQuote();
+  const input = $("input-account").value.trim();
+  const output = $("output-account").value.trim();
+  if (!input.startsWith("ta") || !output.startsWith("ta"))
+    throw new Error("fill in your input and output token accounts");
+  return buildSwapInstruction({
+    feePayer, ammProgram: AMM, tokenProgram: TOKEN, pool: POOL, lpMint: LP_MINT,
+    userInputAccount: input, userOutputAccount: output,
+    vaultInput: q.dir === "wthru-husky" ? VAULT_ONE : VAULT_TWO,
+    vaultOutput: q.dir === "wthru-husky" ? VAULT_TWO : VAULT_ONE,
+    mints: [WTHRU_MINT, HUSKY_MINT],
+    amountIn: q.amountIn, minAmountOut: q.minOut,
+  });
+}
+
+function updateCli() {
+  const wallet = $("cli-wallet").value.trim() || connected;
+  if (!wallet) return;
+  try {
+    const { bytes, readWrite, readOnly } = buildFor(wallet);
+    const rw = readWrite.map((a) => `  --readwrite-accounts ${a}`).join(" \\\n");
+    const ro = readOnly.map((a) => `  --readonly-accounts ${a}`).join(" \\\n");
+    $("cli-command").textContent =
+`thru txn execute --fee 0 --compute-units 1000000 --state-units 1000 --memory-units 1000 \\
+  --fee-payer <your-key> \\
+${rw} \\
+${ro} \\
+  ${AMM} ${bytesToHex(bytes)}`;
+  } catch { /* keep previous */ }
+}
+
+for (const id of ["direction", "amount-in", "input-account", "output-account", "cli-wallet"])
+  $(id).addEventListener("input", () => {
+    $("amount-unit").textContent = $("direction").value === "wthru-husky"
+      ? "WTHRU base units" : "HUSKY";
+    updateQuote();
+  });
+$("copy-cli").addEventListener("click", () =>
+  navigator.clipboard?.writeText($("cli-command").textContent));
+
+preloadWallet()
+  .then(() => {
+    $("connect-wallet").disabled = false;
+    $("connect-wallet").textContent = "Connect wallet";
+    $("connect-status").textContent =
+      "Wallet ready — tap Connect wallet. The Thru wallet will open below; sign in with Face ID / passkey there.";
+  })
+  .catch((err) => {
+    $("connect-wallet").disabled = false;
+    $("connect-wallet").textContent = "Retry loading wallet";
+    $("connect-status").textContent = `⚠️ ${err.message}`;
+  });
+
+$("connect-wallet").addEventListener("click", async () => {
+  $("connect-wallet").disabled = true;
+  $("connect-status").textContent = "Opening wallet…";
+  try {
+    connected = await connectWallet($("wallet-container"));
+    $("connected-address").textContent = connected;
+    $("disconnect-wallet").hidden = false;
+    $("swap-wallet").disabled = false;
+    $("connect-status").textContent = "Connected. Fill in token accounts and swap.";
+    updateCli();
+  } catch (err) {
+    $("connect-status").textContent = `⚠️ ${err.message}`;
+  } finally {
+    $("connect-wallet").disabled = false;
+  }
+});
+
+$("disconnect-wallet").addEventListener("click", async () => {
+  await disconnectWallet();
+  connected = null;
+  $("connected-address").textContent = "";
+  $("disconnect-wallet").hidden = true;
+  $("swap-wallet").disabled = true;
+});
+
+$("swap-wallet").addEventListener("click", async () => {
+  $("swap-wallet").disabled = true;
+  $("swap-status").textContent = "Waiting for wallet approval…";
+  try {
+    const { bytes, readWrite, readOnly } = buildFor(getConnectedAddress());
+    const sig = await signAndSubmit({
+      programAddress: AMM, instructionBytes: bytes,
+      readWriteAddresses: readWrite, readOnlyAddresses: readOnly,
+    });
+    $("swap-status").textContent = `Swap submitted: ${sig}`;
+    setTimeout(refresh, 4000);
+  } catch (err) {
+    $("swap-status").textContent = `⚠️ ${err.message}`;
+  } finally {
+    $("swap-wallet").disabled = false;
+  }
+});
+
+refresh();
+setInterval(refresh, 15000);
+</script>
+</body>
+</html>
