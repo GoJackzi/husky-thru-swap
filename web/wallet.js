@@ -106,7 +106,10 @@ export async function disconnectWallet() {
  */
 export async function signAndSubmit({ programAddress, instructionBytes, readWriteAddresses, readOnlyAddresses }) {
   if (!wallet || !connectedAddress) throw new Error("wallet not connected");
-  const signedBase64 = await wallet.signTransaction({
+  // SDK 0.5.6: signTransaction lives on wallet.thru (IThruChain), NOT on
+  // BrowserSDK itself — wallet.signTransaction is undefined (bug hit live
+  // 2026-12-29). Intent shape per @thru/sdk ThruTransactionIntent.
+  const signedBase64 = await wallet.thru.signTransaction({
     walletAddress: connectedAddress,
     programAddress,
     instructionData: bytesToBase64(instructionBytes),
