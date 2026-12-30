@@ -94,22 +94,6 @@
   </section>
 </main>
 
-<!-- Connect / approve popup: the Thru wallet iframe mounts inside here,
-     right where the user tapped, instead of below the card off-screen. -->
-<div id="wallet-modal" class="modal-overlay" hidden>
-  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-    <div class="modal-head">
-      <h2 id="modal-title">Connect wallet</h2>
-      <button id="modal-close" class="modal-close" type="button" aria-label="Close">✕</button>
-    </div>
-    <p class="hint" id="modal-status">Opening wallet…</p>
-    <div id="wallet-container"></div>
-    <p class="hint modal-note">Sign in with Face ID / passkey in the Thru wallet above.
-    The browser wallet creates its own passkey account, separate from any CLI wallet.
-    This page never sees your keys.</p>
-    <button id="modal-disconnect" class="ghost modal-disconnect" type="button" hidden>Disconnect wallet</button>
-  </div>
-</div>
 
 <footer>
   Open source: <a href="https://github.com/GoJackzi/husky-thru-swap" target="_blank" rel="noopener">github.com/GoJackzi/husky-thru-swap</a>
@@ -120,7 +104,7 @@
 import { getHeight, getAccount, decodePool, decodeTokenAmount, quoteSwap,
   buildSwapInstruction, bytesToHex } from "./thru.js";
 import { preloadWallet, connectWallet, disconnectWallet, signAndSubmit,
-  getConnectedAddress } from "./wallet.js";
+  getConnectedAddress, txExplorerUrl } from "./wallet.js";
 
 const AMM = "taAMMx8gG44RcOyRqNYZ55pDaAJoGS0R8kPYxBN96sO8kD";
 const TOKEN = "taTOKEN7TE2HRGzqz7EjLibc6ieCwuXys5Bhb2-Sq8ZZ_1";
@@ -133,6 +117,8 @@ const LP_MINT = "tac7VNvA_-ELclDGcwY9SylRK5NvgCbbA7xXqHnWM5n_Iu";
 const SCAN = "https://scan.thru.org/address/";
 
 const $ = (id) => document.getElementById(id);
+const txLink = (sig) => `<a href="${txExplorerUrl(sig)}" target="_blank" rel="noopener" style="word-break:break-all">${sig}</a> <button type="button" onclick="navigator.clipboard&&navigator.clipboard.writeText('${sig}');this.textContent='Copied \u2713'">Copy tx id</button>`;
+
 let reserves = null; // { wthru: BigInt raw, husky: BigInt raw, feeBps }
 let connected = null;
 let direction = "wthru-husky"; // or "husky-wthru"
@@ -226,7 +212,7 @@ function updateQuote() {
   updateCli();
 }
 
-function buildFor(feePayer) {
+function buildFor(feePayer, getAccountIndex) {
   const q = currentQuote();
   const input = $("input-account").value.trim();
   const output = $("output-account").value.trim();
@@ -238,7 +224,7 @@ function buildFor(feePayer) {
     vaultInput: q.dir === "wthru-husky" ? VAULT_ONE : VAULT_TWO,
     vaultOutput: q.dir === "wthru-husky" ? VAULT_TWO : VAULT_ONE,
     mints: [WTHRU_MINT, HUSKY_MINT],
-    amountIn: q.amountIn, minAmountOut: q.minOut,
+    amountIn: q.amountIn, minAmountOut: q.minOut, getAccountIndex,
   });
 }
 
@@ -276,9 +262,8 @@ for (const id of ["amount-in", "input-account", "output-account", "cli-wallet"])
 $("copy-cli").addEventListener("click", () =>
   navigator.clipboard?.writeText($("cli-command").textContent));
 
-// ---- Connect / approve popup modal ----
+// ---- Wallet connect (SDK sheet overlay; see wallet.js) ----
 let connectPromise = null; // in-flight connect, so re-taps don't double-start
-let lastFocus = null;
 
 const shortAddr = (a) => a && a.length > 12 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a;
 
@@ -287,68 +272,38 @@ const friendlyErr = (err) =>
     ? "Wallet failed to load — check your connection and tap Connect wallet to retry."
     : err.message;
 
-function setConnectStatus(text) {
-  $("connect-status").textContent = text;
-  $("modal-status").textContent = text;
-}
+function setConnectStatus(text) { $("connect-status").textContent = text; }
 
-function openModal(title) {
-  if (title) $("modal-title").textContent = title;
-  if ($("wallet-modal").hidden) {
-    lastFocus = document.activeElement;
-    $("wallet-modal").hidden = false;
-    document.body.classList.add("modal-open");
-    $("modal-close").focus();
-  }
-}
 
-function closeModal() {
-  $("wallet-modal").hidden = true;
-  document.body.classList.remove("modal-open");
-  lastFocus?.focus?.();
-}
 
-$("modal-close").addEventListener("click", closeModal);
-$("wallet-modal").addEventListener("click", (e) => {
-  if (e.target === $("wallet-modal")) closeModal(); // backdrop tap
-});
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !$("wallet-modal").hidden) closeModal();
-});
 
 function renderConnected() {
   $("connected-address").textContent = connected || "";
   $("disconnect-wallet").hidden = !connected;
-  $("modal-disconnect").hidden = !connected;
   $("swap-wallet").textContent = connected ? "Swap" : "Connect wallet to swap";
   $("connect-wallet").textContent = connected ? shortAddr(connected) : "Connect wallet";
   $("connect-wallet").title = connected || "";
 }
 
-// Opens the popup immediately, then runs the connect flow inside it.
-// Closing the popup mid-connect is fine: the flow keeps running and the
-// buttons/status update when it lands; re-tapping reopens the same flow.
+// Opens the wallet sheet overlay; re-taps reuse the in-flight flow.
 async function startConnect() {
-  openModal("Connect wallet");
   if (connected) {
     setConnectStatus(`Connected as ${connected}`);
     return true;
   }
   if (!connectPromise) {
-    setConnectStatus("Opening wallet… sign in with Face ID / passkey below.");
-    connectPromise = connectWallet($("wallet-container"))
+    setConnectStatus("Opening wallet… sign in with Face ID / passkey in the wallet popup.");
+    connectPromise = connectWallet()
       .then((addr) => {
         connected = addr;
         renderConnected();
         setConnectStatus("Connected. Fill in token accounts (under Token accounts & CLI) and swap.");
         updateCli();
-        closeModal(); // auto-close on success; address shows on the button
         return true;
       })
       .catch((err) => {
         console.error("connect wallet", err);
         setConnectStatus(`⚠️ ${friendlyErr(err)}`);
-        if ($("wallet-modal").hidden) openModal("Connect wallet"); // surface the error
         return false;
       })
       .finally(() => { connectPromise = null; });
@@ -360,7 +315,7 @@ preloadWallet()
   .then(() => {
     if (!connected && !connectPromise) {
       $("connect-wallet").textContent = "Connect wallet";
-      setConnectStatus("Wallet ready — tap Connect wallet and a popup will open to sign in.");
+      setConnectStatus("Wallet ready — tap Connect wallet, sign in with Face ID / passkey in the wallet popup.");
     }
   })
   .catch((err) => {
@@ -377,10 +332,8 @@ async function doDisconnect() {
   connected = null;
   renderConnected();
   setConnectStatus("Disconnected. Tap Connect wallet to sign in again.");
-  closeModal();
 }
 $("disconnect-wallet").addEventListener("click", doDisconnect);
-$("modal-disconnect").addEventListener("click", doDisconnect);
 
 $("swap-wallet").addEventListener("click", async () => {
   if (!connected) { await startConnect(); return; } // card button = connect too
@@ -393,21 +346,17 @@ $("swap-wallet").addEventListener("click", async () => {
   }
   $("swap-wallet").disabled = true;
   $("swap-status").textContent = "Waiting for wallet approval…";
-  openModal("Approve swap"); // approval UI lives in the wallet iframe: show it
-  $("modal-status").textContent = "Approve the swap in the Thru wallet below.";
   try {
     const sig = await signAndSubmit({
-      programAddress: AMM, instructionBytes: built.bytes,
+      programAddress: AMM,
+      buildInstruction: (idx) => buildFor(getConnectedAddress(), idx).bytes,
       readWriteAddresses: built.readWrite, readOnlyAddresses: built.readOnly,
     });
-    $("swap-status").textContent = `Swap submitted: ${sig}`;
-    closeModal();
+    $("swap-status").innerHTML = `Swap confirmed! Tx: ${txLink(sig)}`;
     setTimeout(refresh, 4000);
   } catch (err) {
     console.error("swap", err);
-    $("swap-status").textContent = `⚠️ ${err.message}`;
-    $("modal-status").textContent = `⚠️ ${err.message}`;
-    openModal("Approve swap"); // keep the error visible in the popup
+    $("swap-status").innerHTML = `⚠️ ${err.message}` + (err.signature ? `<br>Tx: ${txLink(err.signature)}` : "");
   } finally {
     $("swap-wallet").disabled = false;
   }

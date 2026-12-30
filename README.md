@@ -5,7 +5,7 @@ with Thru's built-in AMM program, plus a static web app with a Uniswap-style swa
 receive panels, flip button, token pills, live reserves and quotes) in
 Husky Swap's own branding. Seeded and first-swapped by the `husky` wallet on 2026-12-20.
 
-**Live app:** https://husky-thru-swap.netlify.app
+**Live app:** https://gojackzi.github.io/husky-thru-swap/
 
 > Betanet test tokens only. HUSKY and test THRU have no real-world value.
 > This is an experiment, not financial advice. Pool liquidity is tiny, so

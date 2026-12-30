@@ -263,11 +263,11 @@ export function accountList({ feePayer, program, readWrite, readOnly }) {
  * Verified byte-for-byte against the live husky swap tx 2026-12-20. */
 export function buildSwapInstruction({ feePayer, ammProgram, tokenProgram, pool, lpMint,
   userInputAccount, userOutputAccount, vaultInput, vaultOutput, mints,
-  amountIn, minAmountOut }) {
+  amountIn, minAmountOut, getAccountIndex }) {
   const readWrite = [pool, userInputAccount, userOutputAccount, vaultInput, vaultOutput, lpMint, ...mints];
   const { list, readWrite: rw, readOnly: ro } =
     accountList({ feePayer, program: ammProgram, readWrite, readOnly: [tokenProgram] });
-  const idx = (a) => list.indexOf(a);
+  const idx = getAccountIndex ?? ((a) => list.indexOf(a));
   const instr = new Uint8Array(36);
   const view = new DataView(instr.buffer);
   view.setUint32(0, 3, true);
